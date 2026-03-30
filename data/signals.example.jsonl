@@ -1,0 +1,3 @@
+{"event_date": "2025-12-05", "sentiment": 0.4, "source_event_id": "example_1", "summary": "Illustrative bullish-leaning Hormuz headline"}
+{"event_date": "20251215", "sentiment": "bearish", "source_event_id": "example_2", "summary": "Illustrative risk-off marker (YYYYMMDD ok)"}
+{"event_date": "2025-12-20", "sentiment": "neutral", "label": "weekend maps to prior trading day per plot script"}

@@ -15,6 +15,10 @@ Link this repo to your project (pick one):
 Run:
   python run_gdelt_query.py -o out/events.csv --max-rows 0
 
+Fixed historical window (when SQL uses @start_sql_date / @end_sql_date):
+  python run_gdelt_query.py --sql backtests/covid_2020_2023/queries/covid_events.sql \\
+    --start-date 2020-03-01 --end-date 2020-04-30 -o backtests/covid_2020_2023/data/trial.csv --max-rows 10000
+
 BigQuery bills bytes scanned on your project; keep filters tight.
 """
 
@@ -68,7 +72,20 @@ def parse_args() -> argparse.Namespace:
         "--days",
         type=int,
         default=90,
-        help="When the SQL uses @start_sql_date / @end_sql_date, window length ending today.",
+        help="When the SQL uses @start_sql_date / @end_sql_date and --start-date/--end-date are omitted, "
+        "window length ending today.",
+    )
+    p.add_argument(
+        "--start-date",
+        type=str,
+        default=None,
+        help="ISO date YYYY-MM-DD. With --end-date, sets @start_sql_date when the SQL uses named params (overrides --days).",
+    )
+    p.add_argument(
+        "--end-date",
+        type=str,
+        default=None,
+        help="ISO date YYYY-MM-DD. With --start-date, sets @end_sql_date when the SQL uses named params (overrides --days).",
     )
     p.add_argument(
         "--max-rows",
@@ -101,14 +118,33 @@ def main() -> int:
 
     job_config = bigquery.QueryJobConfig()
     if "@start_sql_date" in sql or "@end_sql_date" in sql:
-        end = date.today()
-        start = end - timedelta(days=max(args.days, 1))
+        if (args.start_date is None) ^ (args.end_date is None):
+            print("error: pass both --start-date and --end-date, or neither.", file=sys.stderr)
+            return 2
+        if args.start_date is not None and args.end_date is not None:
+            try:
+                start = date.fromisoformat(args.start_date)
+                end = date.fromisoformat(args.end_date)
+            except ValueError as e:
+                print(f"error: invalid --start-date/--end-date (use YYYY-MM-DD): {e}", file=sys.stderr)
+                return 2
+            if start > end:
+                print("error: --start-date must be on or before --end-date.", file=sys.stderr)
+                return 2
+        else:
+            end = date.today()
+            start = end - timedelta(days=max(args.days, 1))
+
         job_config = bigquery.QueryJobConfig(
             query_parameters=[
                 bigquery.ScalarQueryParameter("start_sql_date", "INT64", yyyymmdd(start)),
                 bigquery.ScalarQueryParameter("end_sql_date", "INT64", yyyymmdd(end)),
             ]
         )
+        if args.start_date is not None:
+            print(f"# SQL date window: {start} .. {end} (from --start-date / --end-date)", file=sys.stderr)
+        else:
+            print(f"# SQL date window: {start} .. {end} ({args.days}d ending today)", file=sys.stderr)
 
     project = resolve_project(args.project)
     client = bigquery.Client(project=project) if project else bigquery.Client()
